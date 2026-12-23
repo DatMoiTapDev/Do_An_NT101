@@ -20,7 +20,7 @@ window.NT101 = window.NT101 || {};
     const html = document.documentElement;
     const isLight = html.getAttribute('data-theme') === 'light';
     html.setAttribute('data-theme', isLight ? 'dark' : 'light');
-    document.getElementById('theme-toggle').textContent = isLight ? 'Giao diện Sáng' : 'Giao diện Tối';
+    document.getElementById('theme-toggle').textContent = isLight ? 'Giao diện sáng' : 'Giao diện tối';
   }
 
   function setRuntimeBadge(label, colorVar) {
@@ -50,7 +50,11 @@ window.NT101 = window.NT101 || {};
     state.lastResult = '';
 
     ['playfair', 'rsa', 'symmetric'].forEach(key => {
-      document.getElementById(`btn-algo-${key}`).classList.toggle('active', key === algo);
+      const tab = document.getElementById(`btn-algo-${key}`);
+      const isSelected = key === algo;
+      tab.classList.toggle('active', isSelected);
+      tab.setAttribute('aria-selected', String(isSelected));
+      tab.setAttribute('tabindex', isSelected ? '0' : '-1');
     });
 
     document.getElementById('form-playfair').classList.toggle('hidden', algo !== 'playfair');
@@ -59,14 +63,17 @@ window.NT101 = window.NT101 || {};
 
     switchStageVisibility();
     hideError();
-    document.getElementById('result-output').textContent = 'Nhấn nút "Chạy thuật toán" để xem đáp án.';
+    const outEl = document.getElementById('result-output');
+    outEl.textContent = 'Nhấn "Chạy thuật toán" để xem kết quả và mô phỏng từng bước.';
+    outEl.removeAttribute('aria-label');
     document.getElementById('result-card').classList.remove('lit');
     document.getElementById('result-meta').classList.add('hidden');
     document.getElementById('progress-bar').style.width = '0%';
-    document.getElementById('step-counter').textContent = 'Tự động phát ngay khi chạy thuật toán';
+    document.getElementById('progress-track')?.setAttribute('aria-valuenow', '0');
+    document.getElementById('step-counter').textContent = 'Chưa có phiên mô phỏng';
     document.getElementById('step-title').textContent = 'Sẵn sàng mô phỏng';
-    document.getElementById('step-desc').textContent = 'Nhấn "Chạy thuật toán" để xem lưu đồ tính toán chi tiết và kết quả phát sáng qua từng bước.';
-    document.getElementById('step-badge').textContent = 'IDLE';
+    document.getElementById('step-desc').textContent = 'Nhập dữ liệu ở cột trái rồi nhấn "Chạy thuật toán" (hoặc Ctrl+Enter) để theo dõi từng phép biến đổi.';
+    document.getElementById('step-badge').textContent = 'Chờ chạy';
 
     initIdleDiagram();
     updateControlsUI();
@@ -74,14 +81,24 @@ window.NT101 = window.NT101 || {};
 
   function setOperationMode(mode) {
     state.opMode = mode;
-    document.getElementById('mode-encrypt').classList.toggle('active', mode === 'encrypt');
-    document.getElementById('mode-decrypt').classList.toggle('active', mode === 'decrypt');
+    const isEncrypt = mode === 'encrypt';
+    const encBtn = document.getElementById('mode-encrypt');
+    const decBtn = document.getElementById('mode-decrypt');
+    encBtn.classList.toggle('active', isEncrypt);
+    decBtn.classList.toggle('active', !isEncrypt);
+    encBtn.setAttribute('aria-checked', String(isEncrypt));
+    decBtn.setAttribute('aria-checked', String(!isEncrypt));
   }
 
   function setSymmetricAlgo(type) {
     state.symAlgo = type;
-    document.getElementById('sym-type-des').classList.toggle('active', type === 'des');
-    document.getElementById('sym-type-aes').classList.toggle('active', type === 'aes');
+    const isDes = type === 'des';
+    const desBtn = document.getElementById('sym-type-des');
+    const aesBtn = document.getElementById('sym-type-aes');
+    desBtn.classList.toggle('active', isDes);
+    aesBtn.classList.toggle('active', !isDes);
+    desBtn.setAttribute('aria-checked', String(isDes));
+    aesBtn.setAttribute('aria-checked', String(!isDes));
 
     const keyLabel = document.getElementById('sym-key-label');
     const keyInput = document.getElementById('sym-key');
@@ -221,7 +238,7 @@ window.NT101 = window.NT101 || {};
       state.steps = output.steps || [];
       state.currentStep = 0;
 
-      document.getElementById('result-output').textContent = output.result;
+      revealOutputWithDecode(output.result);
       renderMetaCards(output.meta || []);
 
       if (state.steps.length > 0) {
@@ -316,13 +333,57 @@ window.NT101 = window.NT101 || {};
     if (state.isPlaying) startAutoPlay();
   }
 
+  let decodeRaf = null;
+
+  function revealOutputWithDecode(finalText) {
+    const outEl = document.getElementById('result-output');
+    if (decodeRaf) cancelAnimationFrame(decodeRaf);
+    outEl.setAttribute('aria-label', finalText);
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || !finalText || finalText.length > 96) {
+      outEl.textContent = finalText;
+      return;
+    }
+
+    const charset = 'ABCDEF0123456789XYZ';
+    const duration = 180;
+    const start = performance.now();
+
+    function frame(now) {
+      const progress = Math.min(1, (now - start) / duration);
+      const locked = Math.floor(progress * finalText.length);
+      let rendered = finalText.slice(0, locked);
+      for (let i = locked; i < finalText.length; i++) {
+        const ch = finalText[i];
+        rendered += ch === ' ' ? ' ' : charset[(i + Math.floor(now / 28)) % charset.length];
+      }
+      outEl.textContent = rendered;
+      if (progress < 1) {
+        decodeRaf = requestAnimationFrame(frame);
+      } else {
+        outEl.textContent = finalText;
+        decodeRaf = null;
+      }
+    }
+
+    decodeRaf = requestAnimationFrame(frame);
+  }
+
+  function jumpToStep(index) {
+    if (!state.steps.length) return;
+    stopAnimation();
+    state.currentStep = Math.max(0, Math.min(state.steps.length - 1, index));
+    renderCurrentStep();
+  }
+
   function updateControlsUI() {
     const hasSteps = state.steps.length > 0;
     document.getElementById('ctrl-prev').disabled = !hasSteps || state.currentStep <= 0;
     document.getElementById('ctrl-next').disabled = !hasSteps || state.currentStep >= state.steps.length - 1;
     document.getElementById('ctrl-play').disabled = !hasSteps;
     document.getElementById('ctrl-replay').disabled = !hasSteps;
-    document.getElementById('ctrl-play').textContent = state.isPlaying ? 'Pause' : 'Play';
+    document.getElementById('ctrl-play').textContent = state.isPlaying ? 'Tạm dừng' : 'Phát tiếp';
   }
 
   function renderCurrentStep() {
@@ -330,12 +391,14 @@ window.NT101 = window.NT101 || {};
     if (!step) return;
     const total = state.steps.length;
     const isLast = state.currentStep === total - 1;
+    const pct = Math.round(((state.currentStep + 1) / total) * 100);
 
-    document.getElementById('progress-bar').style.width = `${Math.round(((state.currentStep + 1) / total) * 100)}%`;
+    document.getElementById('progress-bar').style.width = `${pct}%`;
+    document.getElementById('progress-track')?.setAttribute('aria-valuenow', String(pct));
     document.getElementById('step-counter').textContent = `Bước ${state.currentStep + 1} / ${total}`;
     document.getElementById('step-title').textContent = step.title || '';
     document.getElementById('step-desc').textContent = step.description || '';
-    document.getElementById('step-badge').textContent = step.badge || `STEP ${state.currentStep + 1}`;
+    document.getElementById('step-badge').textContent = step.badge || `Bước ${state.currentStep + 1}`;
 
     document.getElementById('result-card').classList.toggle('lit', isLast);
 
@@ -345,6 +408,61 @@ window.NT101 = window.NT101 || {};
     else window.NT101.SymmetricAnim.renderAesStep(step);
 
     updateControlsUI();
+  }
+
+  function bindInteractiveControls() {
+    const track = document.getElementById('progress-track');
+    if (track) {
+      track.addEventListener('click', (event) => {
+        if (!state.steps.length) return;
+        const rect = track.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+        const targetIndex = Math.round(ratio * (state.steps.length - 1));
+        jumpToStep(targetIndex);
+      });
+    }
+
+    const tabOrder = ['playfair', 'rsa', 'symmetric'];
+    tabOrder.forEach((key, idx) => {
+      const tab = document.getElementById(`btn-algo-${key}`);
+      if (!tab) return;
+      tab.addEventListener('keydown', (event) => {
+        let nextIdx = -1;
+        if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabOrder.length;
+        else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabOrder.length) % tabOrder.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = tabOrder.length - 1;
+
+        if (nextIdx >= 0) {
+          event.preventDefault();
+          const nextAlgo = tabOrder[nextIdx];
+          selectAlgorithm(nextAlgo);
+          document.getElementById(`btn-algo-${nextAlgo}`)?.focus();
+        }
+      });
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        runAlgorithm();
+        return;
+      }
+
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || !state.steps.length) return;
+
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        prevStep();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        nextStep();
+      } else if (event.key === ' ' && tag !== 'button') {
+        event.preventDefault();
+        togglePlay();
+      }
+    });
   }
 
   Object.assign(window.NT101, {
@@ -361,12 +479,14 @@ window.NT101 = window.NT101 || {};
     prevStep,
     nextStep,
     replayAnimation,
-    changeSpeed
+    changeSpeed,
+    jumpToStep
   });
 
   document.addEventListener('DOMContentLoaded', () => {
     setOperationMode('encrypt');
     setSymmetricAlgo('aes');
     selectAlgorithm('playfair');
+    bindInteractiveControls();
   });
 })();
