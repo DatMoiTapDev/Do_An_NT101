@@ -58,14 +58,39 @@ window.NT101.PlayfairAnim = (() => {
       const p2 = cellCenter(s.r2, s.c2);
       const q1 = cellCenter(s.nr1, s.nc1);
       const q2 = cellCenter(s.nr2, s.nc2);
-      let shapes = '';
+
+      const trimSegment = (from, to) => {
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1) return null;
+        const pad = Math.min(26, dist * 0.4);
+        const ux = dx / dist;
+        const uy = dy / dist;
+        return {
+          x1: from.x + ux * pad,
+          y1: from.y + uy * pad,
+          x2: to.x - ux * pad,
+          y2: to.y - uy * pad
+        };
+      };
+
+      let shapes = `<defs><marker id="pf-arrow" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M 0 1 L 7 4 L 0 7 z" fill="var(--success)" /></marker></defs>`;
       if (s.ruleType === 'rect') {
-        const minX = Math.min(p1.x, p2.x);
-        const minY = Math.min(p1.y, p2.y);
-        shapes += `<rect x="${minX}" y="${minY}" width="${Math.abs(p1.x - p2.x)}" height="${Math.abs(p1.y - p2.y)}" rx="6" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="5 4" opacity="0.85" />`;
+        const minX = Math.min(p1.x, p2.x) - 27;
+        const minY = Math.min(p1.y, p2.y) - 24;
+        const rectW = Math.abs(p1.x - p2.x) + 54;
+        const rectH = Math.abs(p1.y - p2.y) + 48;
+        shapes += `<rect x="${minX}" y="${minY}" width="${rectW}" height="${rectH}" rx="8" fill="none" stroke="var(--success)" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.7" />`;
       }
-      shapes += `<line x1="${p1.x}" y1="${p1.y}" x2="${q1.x}" y2="${q1.y}" stroke="#10b981" stroke-width="2.8" class="${s.subPhase === 'trace' ? 'svg-draw' : ''}" />`;
-      shapes += `<line x1="${p2.x}" y1="${p2.y}" x2="${q2.x}" y2="${q2.y}" stroke="#10b981" stroke-width="2.8" class="${s.subPhase === 'trace' ? 'svg-draw' : ''}" />`;
+      const seg1 = trimSegment(p1, q1);
+      const seg2 = trimSegment(p2, q2);
+      if (seg1) {
+        shapes += `<line x1="${seg1.x1}" y1="${seg1.y1}" x2="${seg1.x2}" y2="${seg1.y2}" stroke="var(--success)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#pf-arrow)" class="${s.subPhase === 'trace' ? 'svg-draw' : ''}" />`;
+      }
+      if (seg2) {
+        shapes += `<line x1="${seg2.x1}" y1="${seg2.y1}" x2="${seg2.x2}" y2="${seg2.y2}" stroke="var(--success)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#pf-arrow)" class="${s.subPhase === 'trace' ? 'svg-draw' : ''}" />`;
+      }
       svg.innerHTML = shapes;
     }
 
